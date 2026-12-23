@@ -98,4 +98,4 @@ jobs:
             # finish their current job and restart on the new code.
             php artisan queue:restart
 
-            chown -R www-data:www-data storage bootstrap/cache public/build
+            # Shared Laravel directories use default ACLs provisioned on the VPS.

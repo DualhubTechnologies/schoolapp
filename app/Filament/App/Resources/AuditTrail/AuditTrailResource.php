@@ -5,6 +5,8 @@ namespace App\Filament\App\Resources\AuditTrail;
 use App\Filament\App\Resources\AuditTrail\Pages\ListActivities;
 use App\Filament\Concerns\GatedByModule;
 use App\Filament\Concerns\PlacedInMenu;
+use App\Models\FinanceEntry;
+use App\Models\StudentPayment;
 use App\Models\User;
 use BackedEnum;
 use Filament\Forms\Components\DatePicker;
@@ -119,10 +121,10 @@ class AuditTrailResource extends Resource
     }
 
     /**
-     * Scope the log to the signed-in user's school. Activity rows don't
-     * carry school_id themselves, so this filters by who caused them -
-     * a School Admin sees activity from users in their own school only.
-     * Super Admin sees the whole system.
+     * Scope the log to the signed-in user's school. Normal activity rows are
+     * filtered by their web user; offline finance sync rows are filtered by
+     * their school-owned payment or voucher subject. Super Admin sees the
+     * whole system.
      */
     public static function getEloquentQuery(): Builder
     {
@@ -131,11 +133,24 @@ class AuditTrailResource extends Resource
         $user = auth()->user();
 
         if ($user && ! $user->hasRole('Super Admin')) {
-            $query->whereHasMorph(
-                'causer',
-                [User::class],
-                fn (Builder $q) => $q->where('school_id', $user->school_id)
-            );
+            $query->where(function (Builder $q) use ($user): void {
+                $q->whereHasMorph(
+                    'causer',
+                    [User::class],
+                    fn (Builder $causer) => $causer->where('school_id', $user->school_id)
+                )
+                    // Offline finance writes have no web user as causer, so
+                    // scope those system entries through their school-owned
+                    // payment or voucher subject instead.
+                    ->orWhereHasMorph(
+                        'subject',
+                        [StudentPayment::class, FinanceEntry::class],
+                        fn (Builder $subject) => $subject->withoutGlobalScopes()->where('school_id', $user->school_id)
+                    )
+                    // A deleted finance subject no longer exists to scope
+                    // through, so its sync entry carries the school id.
+                    ->orWhereJsonContains('properties->school_id', (int) $user->school_id);
+            });
         }
 
         return $query;

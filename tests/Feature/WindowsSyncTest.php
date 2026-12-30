@@ -154,6 +154,29 @@ it('sends what was done offline: new learners, payments and changes', function (
     expect($this->here->table('student_payments')->where('receipt_no', 'RCT-000002')->value('receipt_seq'))->toBe(2);
 });
 
+it('puts offline payment syncs in the school audit trail', function () {
+    onlineBasics();
+    $this->client->run();
+
+    add($this->here, 'student_payments', [
+        'student_id' => $this->here->table('students')->value('id'),
+        'term_id' => $this->here->table('terms')->value('id'),
+        'amount' => 200000,
+        'paid_on' => '2026-10-26',
+        'receipt_seq' => 1,
+        'receipt_no' => 'RCT-W00001',
+        'method' => 'cash',
+    ]);
+
+    $this->client->run();
+
+    expect($this->online->table('activity_log')
+        ->where('subject_type', 'App\\Models\\StudentPayment')
+        ->where('event', 'synced')
+        ->where('description', 'Finance record synced from Windows')
+        ->count())->toBe(1);
+});
+
 it('keeps the latest edit when a record was changed on both sides', function () {
     $online = onlineBasics();
     $this->client->run();

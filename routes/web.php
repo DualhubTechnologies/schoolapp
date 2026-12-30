@@ -14,6 +14,7 @@ use App\Http\Middleware\ServerEditionOnly;
 use App\Support\DesktopUpdates;
 use App\Support\PublicSite;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
 
 Route::get('/payslip/{entry}/download', [PayslipController::class, 'download'])
     ->name('payslip.download')
@@ -136,12 +137,13 @@ Route::middleware(['throttle:30,1', ServerEditionOnly::class])->group(function (
 // Some hosts (e.g. InfinityFree) disable PHP's symlink(), so `storage:link`
 // can't create public/storage. This serves the same files dynamically instead.
 Route::get('/storage/{path}', function (string $path) {
-    $base = storage_path('app/public');
-    $full = realpath($base.'/'.$path);
+    $disk = Storage::disk('public');
+    $base = realpath($disk->path(''));
+    $full = realpath($disk->path($path));
 
     // The trailing separator stops a sibling folder such as
     // app/public-old from passing the check.
-    abort_unless($full && str_starts_with($full, $base.DIRECTORY_SEPARATOR), 404);
+    abort_unless($base && $full && str_starts_with($full, $base.DIRECTORY_SEPARATOR), 404);
 
     return response()->file($full);
 })->where('path', '.*')->name('storage.local');

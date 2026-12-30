@@ -25,7 +25,11 @@ trait SyncsUserAccess
             ? array_values($raw['modules'] ?? [])
             : null;
 
-        $data['school_id'] ??= auth()->user()->school_id;
+        if (! auth()->user()->hasRole('Super Admin')) {
+            // The field is hidden for school users, but Livewire state can be
+            // tampered with. Always derive their tenant from the session.
+            $data['school_id'] = auth()->user()->school_id;
+        }
 
         return $data;
     }

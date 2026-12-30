@@ -2,7 +2,9 @@
 
 namespace App\Services\Sync;
 
+use App\Models\FinanceEntry;
 use App\Models\School;
+use App\Models\StudentPayment;
 use App\Models\SyncDevice;
 use App\Models\User;
 use App\Support\Licensing\LicenceIssuer;
@@ -319,8 +321,10 @@ class SyncServer
                         }
 
                         if ($entry && ! $entry->deleted) {
+                            $before = $db->find($table, (int) $entry->row_id);
                             $db->db()->table($table)->where('id', $entry->row_id)->delete();
                             $db->db()->table('sync_rows')->where('uuid', $uuid)->update(['deleted' => true, 'version' => ++$version, 'source_device_id' => $device->id, 'changed_at' => now()]);
+                            $this->logSyncedFinanceChange($db, $table, (int) $entry->row_id, $before, null, $device, 'deleted');
                         }
                         $results[$uuid] = 'ok';
 
@@ -337,12 +341,14 @@ class SyncServer
                         }
                     }
 
-                    $db->save($table, $uuid, (array) ($change['data'] ?? []), [
+                    $before = $entry && ! $entry->deleted ? $db->find($table, (int) $entry->row_id) : null;
+                    $id = $db->save($table, $uuid, (array) ($change['data'] ?? []), [
                         'version' => ++$version,
                         'source_device_id' => $device->id,
                         'origin' => $entry->origin ?? 'there',
                         'changed_at' => now(),
                     ]);
+                    $this->logSyncedFinanceChange($db, $table, $id, $before, $db->find($table, $id), $device);
                     $results[$uuid] = 'ok';
                 } catch (SyncWaiting) {
                     $results[$uuid] = 'waiting';
@@ -358,6 +364,51 @@ class SyncServer
 
             return $results;
         });
+    }
+
+    /**
+     * Sync uses the query builder so it can preserve numbers and UUID links.
+     * That bypasses Eloquent's audit trait, so finance records get an explicit
+     * subject-linked activity entry on the same database connection.
+     *
+     * @param  array<string, mixed>|null  $before
+     * @param  array<string, mixed>|null  $after
+     */
+    protected function logSyncedFinanceChange(SyncDatabase $db, string $table, int $id, ?array $before, ?array $after, SyncDevice $device, string $event = 'synced'): void
+    {
+        if (! SyncTables::isFinance($table)) {
+            return;
+        }
+
+        $subjectType = match ($table) {
+            'student_payments' => (new StudentPayment)->getMorphClass(),
+            'finance_entries' => (new FinanceEntry)->getMorphClass(),
+            default => null,
+        };
+
+        if ($subjectType === null) {
+            return;
+        }
+
+        $db->db()->table('activity_log')->insert([
+            'log_name' => 'default',
+            'description' => $event === 'deleted' ? 'Finance record deleted by Windows sync' : 'Finance record synced from Windows',
+            'subject_type' => $subjectType,
+            'subject_id' => $id,
+            'event' => $event,
+            'causer_type' => null,
+            'causer_id' => null,
+            'attribute_changes' => null,
+            'properties' => json_encode([
+                'source' => 'Windows sync',
+                'device' => $device->name ?: 'Windows computer',
+                'school_id' => $db->schoolId,
+                'attributes' => $after,
+                'old' => $before,
+            ], JSON_THROW_ON_ERROR),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
     }
 
     /**

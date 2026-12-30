@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Concerns\Auditable;
 use App\Services\Sync\SyncClient;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -16,6 +17,11 @@ use Illuminate\Support\Facades\DB;
  */
 class FinanceEntry extends Model
 {
+    use Auditable;
+
+    /** System-managed fields that must still appear when an entry is voided. */
+    protected array $auditAdditional = ['voucher_seq', 'voucher_no', 'voided_at', 'voided_by', 'void_reason'];
+
     protected $fillable = [
         'school_id',
         'type',

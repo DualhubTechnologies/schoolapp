@@ -21,6 +21,12 @@ beforeEach(function () {
     Filament::setCurrentPanel('admin');
 });
 
+afterEach(function () {
+    // The backup cases temporarily point the command at MySQL. Restore the
+    // test connection so later RefreshDatabase cases stay on SQLite.
+    config(['database.default' => 'sqlite']);
+});
+
 function healthCheck(string $label): array
 {
     return collect(app(SystemHealth::class)->checks())->firstWhere('label', $label);

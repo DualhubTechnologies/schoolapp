@@ -103,12 +103,21 @@ class ReceivePayment extends Page
                             ->placeholder('Type a name or admission number…')
                             ->searchable()
                             ->getSearchResultsUsing(fn (string $search) => $this->searchStudents($search))
-                            ->getOptionLabelUsing(fn ($value) => $this->studentLabel(Student::with('schoolClass')->find($value)))
+                            ->getOptionLabelUsing(fn ($value) => $this->studentLabel(
+                                Student::with('schoolClass')
+                                    ->where('school_id', auth()->user()?->school_id)
+                                    ->find($value),
+                            ))
                             ->live()
                             ->afterStateUpdated(function ($state, Set $set) {
                                 $this->issuedPaymentId = null;
                                 $this->confirmedReference = null;
-                                $student = $state ? Student::with('guardian')->whereKey($state)->first() : null;
+                                $student = $state
+                                    ? Student::with('guardian')
+                                        ->where('school_id', auth()->user()?->school_id)
+                                        ->whereKey($state)
+                                        ->first()
+                                    : null;
                                 $set('paid_by', $student?->guardian?->name);
                                 $set('payer_phone', $student?->guardian?->phone);
                                 // Typed by the bursar (or "Pay full balance"): a
@@ -224,19 +233,6 @@ class ReceivePayment extends Page
 
         $student = Student::where('school_id', auth()->user()->school_id)->whereKey($data['student_id'])->firstOrFail();
 
-        // Guard against a double click saving the same payment twice.
-        $duplicate = StudentPayment::where('student_id', $student->getKey())
-            ->where('amount', $data['amount'])
-            ->where('paid_on', $data['paid_on'])
-            ->where('created_at', '>=', now()->subSeconds(30))
-            ->exists();
-
-        if ($duplicate) {
-            Notification::make()->title('This payment was just recorded')->body('It looks like a double click, so it was not saved twice.')->warning()->send();
-
-            return;
-        }
-
         $reference = trim((string) ($data['reference'] ?? ''));
 
         if ($this->referenceAlreadyUsed($data['method'], $reference)) {
@@ -247,19 +243,44 @@ class ReceivePayment extends Page
             ? BankAccount::where('school_id', $student->school_id)->whereKey($data['bank_account_id'])->value('id')
             : null;
 
-        $payment = DB::transaction(fn () => StudentPayment::create([
-            'school_id' => $student->school_id,
-            'student_id' => $student->getKey(),
-            'term_id' => $data['term_id'] ?? null,
-            'amount' => $data['amount'],
-            'paid_on' => $data['paid_on'],
-            'method' => $data['method'],
-            'reference' => $reference !== '' ? $reference : null,
-            'bank_account_id' => $bankAccountId,
-            'paid_by' => $data['paid_by'] ?? null,
-            'payer_phone' => $data['payer_phone'] ?? null,
-            'notes' => $data['notes'] ?? null,
-        ]));
+        $payment = DB::transaction(function () use ($data, $student, $reference, $bankAccountId): ?StudentPayment {
+            // Serialize the duplicate check for this learner. A check before
+            // the transaction still allows two simultaneous requests through.
+            $lockedStudent = Student::where('school_id', $student->school_id)
+                ->whereKey($student->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $duplicate = StudentPayment::where('student_id', $lockedStudent->getKey())
+                ->where('amount', $data['amount'])
+                ->where('paid_on', $data['paid_on'])
+                ->where('created_at', '>=', now()->subSeconds(30))
+                ->exists();
+
+            if ($duplicate) {
+                return null;
+            }
+
+            return StudentPayment::create([
+                'school_id' => $lockedStudent->school_id,
+                'student_id' => $lockedStudent->getKey(),
+                'term_id' => $data['term_id'] ?? null,
+                'amount' => $data['amount'],
+                'paid_on' => $data['paid_on'],
+                'method' => $data['method'],
+                'reference' => $reference !== '' ? $reference : null,
+                'bank_account_id' => $bankAccountId,
+                'paid_by' => $data['paid_by'] ?? null,
+                'payer_phone' => $data['payer_phone'] ?? null,
+                'notes' => $data['notes'] ?? null,
+            ]);
+        });
+
+        if (! $payment) {
+            Notification::make()->title('This payment was just recorded')->body('It looks like a double click, so it was not saved twice.')->warning()->send();
+
+            return;
+        }
 
         $this->issuedPaymentId = $payment->getKey();
         $this->confirmedReference = null;
@@ -302,7 +323,7 @@ class ReceivePayment extends Page
      */
     protected function referenceAlreadyUsed(string $method, string $reference): bool
     {
-        if (! in_array($method, ['bank', 'mobile_money'], true) || $reference === '' || $this->confirmedReference === mb_strtolower($reference)) {
+        if (! in_array($method, StudentPayment::METHODS_NEEDING_REFERENCE, true) || $reference === '' || $this->confirmedReference === mb_strtolower($reference)) {
             return false;
         }
 
@@ -360,7 +381,11 @@ class ReceivePayment extends Page
 
     public function getIssuedPaymentProperty(): ?StudentPayment
     {
-        return $this->issuedPaymentId ? StudentPayment::with('student')->find($this->issuedPaymentId) : null;
+        return $this->issuedPaymentId
+            ? StudentPayment::with('student')
+                ->where('school_id', auth()->user()?->school_id)
+                ->find($this->issuedPaymentId)
+            : null;
     }
 
     /**

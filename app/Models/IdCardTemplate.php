@@ -88,13 +88,17 @@ class IdCardTemplate extends Model
 
     /**
      * When a card printed on $issuedOn stops being valid: the end of the
-     * current academic year (when it has an end date), or a number of
-     * months from printing.
+     * current academic year (when it has an end date after printing), or a
+     * number of months from printing.
      */
     public function expiresOn(CarbonInterface $issuedOn, ?AcademicYear $year): CarbonInterface
     {
         if ($this->validity === 'academic_year' && $year?->end_date) {
-            return Carbon::parse($year->end_date);
+            $academicYearEnd = Carbon::parse($year->end_date);
+
+            if ($academicYearEnd->greaterThanOrEqualTo($issuedOn)) {
+                return $academicYearEnd;
+            }
         }
 
         return $issuedOn->copy()->addMonths(max(1, $this->validity_months ?: 12));

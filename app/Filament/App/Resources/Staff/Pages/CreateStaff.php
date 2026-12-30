@@ -14,7 +14,11 @@ class CreateStaff extends CreateRecordPage
     {
         // The school picker is only shown to a Super Admin; everyone else
         // adds staff to their own school.
-        $data['school_id'] ??= auth()->user()->school_id;
+        if (! auth()->user()->hasRole('Super Admin')) {
+            // Hidden form fields are not a tenant boundary; force school users
+            // back to the school attached to their authenticated account.
+            $data['school_id'] = auth()->user()->school_id;
+        }
 
         return $data;
     }

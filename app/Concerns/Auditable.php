@@ -23,6 +23,11 @@ use Spatie\Activitylog\Support\LogOptions;
  *
  *     protected array $auditOnly = ['name', 'status'];
  *
+ * To include guarded/system-managed columns (for example, void fields),
+ * declare $auditAdditional. These are added to the normal fillable list.
+ *
+ *     protected array $auditAdditional = ['voided_at', 'void_reason'];
+ *
  * NOTE ON PRIVACY: do not audit-log columns holding sensitive personal
  * detail (medical notes, ID numbers, bank details). The audit trail is
  * visible to admins, and old values are kept indefinitely. Add anything
@@ -54,6 +59,13 @@ trait Auditable
                 $this->auditIgnoreDefaults,
                 property_exists($this, 'auditIgnore') ? $this->auditIgnore : [],
             ));
+
+        if (! property_exists($this, 'auditOnly') || empty($this->auditOnly)) {
+            $only = array_values(array_unique([
+                ...$only,
+                ...(property_exists($this, 'auditAdditional') ? $this->auditAdditional : []),
+            ]));
+        }
 
         return LogOptions::defaults()
             ->logOnly($only)

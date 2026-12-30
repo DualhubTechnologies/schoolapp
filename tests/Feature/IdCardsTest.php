@@ -65,6 +65,12 @@ it('puts the learner\'s details on the front', function () {
         ->and($card['expiresOn']->format('Y-m-d'))->toBe('2026-12-04');
 });
 
+it('never expires an academic-year card before it was issued', function () {
+    $card = app(IdCardService::class)->cardData($this->ready->fresh(), IdCardTemplate::forSchool($this->school->id), CarbonImmutable::parse('2026-12-30'));
+
+    expect($card['expiresOn']->format('Y-m-d'))->toBe('2027-12-30');
+});
+
 it('uses the defaults until the school saves a template', function () {
     $template = IdCardTemplate::forSchool($this->school->id);
 
@@ -147,7 +153,7 @@ it('prints the front with the card number and dates, and the shared back', funct
         ->assertSee('Nakato Grace')
         ->assertSee('SH12345/26/')
         ->assertSee('Expires')
-        ->assertSee('04/12/2026')
+        ->assertSee('30/12/2027')
         ->assertSee('If found, please return to')
         ->assertSee(explode("\n", IdCardTemplate::DEFAULT_BACK_NOTES)[0]);
 });

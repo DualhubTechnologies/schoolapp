@@ -17,14 +17,16 @@ use Illuminate\Support\Facades\Process;
 use Livewire\Livewire;
 
 beforeEach(function () {
+    $this->originalDatabaseDefault = config('database.default');
     $this->seed(RoleSeeder::class);
     Filament::setCurrentPanel('admin');
 });
 
 afterEach(function () {
     // The backup cases temporarily point the command at MySQL. Restore the
-    // test connection so later RefreshDatabase cases stay on SQLite.
-    config(['database.default' => 'sqlite']);
+    // connection that this test run started with before RefreshDatabase tears
+    // down its transaction. CI runs the suite on MySQL; local runs use SQLite.
+    config(['database.default' => $this->originalDatabaseDefault ?? 'sqlite']);
 });
 
 function healthCheck(string $label): array

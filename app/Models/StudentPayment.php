@@ -22,7 +22,7 @@ class StudentPayment extends Model
 {
     use Auditable;
 
-    /** Receipt numbers and void details are assigned outside mass assignment. */
+    /** @var list<string> Receipt numbers and void details assigned outside mass assignment. */
     protected array $auditAdditional = ['receipt_seq', 'receipt_no', 'voided_at', 'voided_by', 'void_reason'];
 
     protected $fillable = [
